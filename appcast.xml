@@ -27,6 +27,37 @@
     -->
 
     <item>
+      <title>Version 1.2.1</title>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <pubDate>Wed, 30 Dec 2026 10:00:15 +0000</pubDate>
+      <description><![CDATA[
+        <h2>What's New in 1.2.1</h2>
+        <ul>
+          <li>New speech model, TinyASR by Telegram: a tiny 35 MB download for English that shows your words live as you speak. Runs entirely on your Mac. Pick it in Settings → Speech Models.</li>
+          <li>Redesigned Settings: simpler, less crowded, with calmer animations.</li>
+          <li>Recover Last Recording: if a dictation fails, or you press esc by accident, bring it back from the menu bar.</li>
+          <li>History is grouped by day. Click a dictation to see the full text and what you originally said.</li>
+          <li>Choose your microphone right from the menu bar.</li>
+          <li>Switching to a model you haven't downloaded no longer interrupts dictation. Kaze keeps using your current one until the new one is ready.</li>
+          <li>Whisper now offers all of its languages.</li>
+          <li>Kaze tells you when Clean Up fails.</li>
+          <li>Fixed the first words getting lost when you start again right after cancelling.</li>
+          <li>Fixed transcriptions that could get stuck.</li>
+          <li>Fixed your clipboard getting lost when dictating twice in quick succession.</li>
+          <li>Fixed ⌘, opening an empty window, and History totals stopping at 500 dictations.</li>
+        </ul>
+      ]]></description>
+      <enclosure
+        url="https://github.com/fayazara/Kaze/releases/download/v1.2.1/Kaze.dmg"
+        type="application/octet-stream"
+        sparkle:edSignature="xx6eVMce7mmoYcDUeQKLYq9CNLLj7h9fg6kpAH24zXpas8UbKh2Qz53lW80YHcb3GNgTxrYbkFOWzHbcoGqhDw=="
+        length="19542366"
+      />
+    </item>
+
+    <item>
       <title>Version 1.2.0</title>
       <sparkle:version>18</sparkle:version>
       <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
