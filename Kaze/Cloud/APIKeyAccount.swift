@@ -134,8 +134,7 @@ final class APIKeyAccount {
                 APIKeyKeychain.save(candidate, service: provider.keychainService)
                 key = candidate
                 hasKey = true
-                // Adding the key for the picked engine is the opt-in.
-                if Preferences.shared.cleanUpEngine == engine { Preferences.shared.formattingEnabled = true }
+                Preferences.shared.useCleanUp(engine)
             } catch is CancellationError {
                 return
             } catch {

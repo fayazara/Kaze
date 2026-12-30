@@ -1,15 +1,16 @@
 import AppKit
 import SwiftUI
 
-// Kaze's visual language: Liquid Glass in the system accent color. Text stays
-// in solid ink, no gradients; motion and glass morphing carry the personality.
+// Settings use standard macOS controls. Onboarding is dressier, with Liquid
+// Glass in the system accent color. Motion everywhere is short and settles
+// without bouncing.
 
 extension Color {
     /// Pure black in light mode, pure white in dark. `.primary` inside a
     /// button picks up the window tint, and `.labelColor` is translucent.
     static let solidLabel = Color(nsColor: NSColor(name: nil) { $0.isDark ? .white : .black })
-    /// The one functional color: recording.
-    static let recordRed = Color(red: 0.91, green: 0.0, blue: 0.17)
+    /// The chosen tab in a `PillPicker`.
+    static let pill = Color(nsColor: NSColor(name: nil) { $0.isDark ? NSColor(white: 1, alpha: 0.18) : .white })
 }
 
 private extension NSAppearance {
@@ -17,10 +18,10 @@ private extension NSAppearance {
 }
 
 extension Animation {
-    /// Shared spring for things that appear, part and settle.
-    static let kaze = Animation.bouncy(duration: 0.45, extraBounce: 0.08)
-    /// Tighter spring for presses, hovers and small state flips.
-    static let kazeQuick = Animation.snappy(duration: 0.25, extraBounce: 0.12)
+    /// For things that appear, part and settle.
+    static let kaze = Animation.smooth(duration: 0.28)
+    /// For presses, hovers and small state flips.
+    static let kazeQuick = Animation.smooth(duration: 0.16)
 }
 
 private struct MotionModifier<Value: Equatable>: ViewModifier {
@@ -34,7 +35,7 @@ private struct MotionModifier<Value: Equatable>: ViewModifier {
 }
 
 extension View {
-    /// Animates changes to `value` with Kaze's spring, respecting Reduce Motion.
+    /// Animates changes to `value` Kaze's way, respecting Reduce Motion.
     func motion<Value: Equatable>(_ animation: Animation = .kaze, value: Value) -> some View {
         modifier(MotionModifier(animation: animation, value: value))
     }
@@ -52,6 +53,7 @@ enum Theme {
         case .apple: Image(systemName: "apple.logo")
         case .parakeet: Image("nvidia-icon")
         case .phonon: Image("fermion-icon")
+        case .tinyASR: Image("telegram-icon")
         case .whisper: Image("openai-icon")
         }
     }
@@ -233,7 +235,11 @@ struct KeyCap: View {
             .padding(.horizontal, size == .large ? 14 : 7)
             .frame(minWidth: size == .large ? 48 : (size == .small ? 20 : 28),
                    minHeight: size == .large ? 48 : (size == .small ? 20 : 26))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: size == .large ? 12 : 7, style: .continuous))
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: size == .large ? 12 : 6, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: size == .large ? 12 : 6, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.12))
+            }
     }
 }
 
@@ -242,34 +248,9 @@ struct ShortcutCaps: View {
     var size: KeyCap.Size = .regular
 
     var body: some View {
-        GlassEffectContainer(spacing: 4) {
-            HStack(spacing: size == .large ? 8 : 4) {
-                ForEach(Array(shortcut.keyCaps.enumerated()), id: \.offset) { _, cap in
-                    KeyCap(label: cap, size: size)
-                }
-            }
-        }
-    }
-}
-
-/// Five-segment rating meter in solid ink.
-struct RatingDots: View {
-    let label: String
-    let value: Int
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            HStack(spacing: 2.5) {
-                ForEach(0..<5) { index in
-                    Capsule()
-                        .fill(Color.solidLabel.opacity(index < value ? 0.8 : 0.12))
-                        .frame(width: 10, height: 4)
-                }
+        HStack(spacing: size == .large ? 8 : 4) {
+            ForEach(Array(shortcut.keyCaps.enumerated()), id: \.offset) { _, cap in
+                KeyCap(label: cap, size: size)
             }
         }
     }
@@ -289,63 +270,49 @@ struct Tag: View {
     }
 }
 
-/// Model family mark: a monochrome symbol on glass.
-struct ModelGlyph: View {
-    let family: SpeechModel.Family
-    var size: CGFloat = 34
-
-    /// The NVIDIA mark is wide and short, so it gets more room to read at the
-    /// same visual weight as the others.
-    private var logoScale: CGFloat {
-        switch family {
-        case .apple: 0.44
-        case .parakeet: 0.66
-        case .phonon: 0.5
-        case .whisper: 0.52
-        }
-    }
-
-    var body: some View {
-        LogoMark(image: Theme.logo(for: family), size: size * logoScale)
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(Color.solidLabel.opacity(0.85))
-            .frame(width: size, height: size)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
-    }
-}
-
-/// A row of glass capsules where the selected one fills with the accent; the
-/// selection morphs between options.
-struct GlassSegmentedPicker<Value: Hashable>: View {
+/// Flat tabs: a soft grey capsule with a white pill behind the chosen option.
+struct PillPicker<Value: Hashable>: View {
+    let label: String
     let options: [Value]
     @Binding var selection: Value
     let title: (Value) -> String
     var symbol: ((Value) -> String)? = nil
-    var height: CGFloat = 34
-    @Namespace private var glass
+    @Namespace private var pill
 
     var body: some View {
-        GlassEffectContainer(spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(options, id: \.self) { option in
-                    let selected = option == selection
-                    Button { selection = option } label: {
-                        HStack(spacing: 6) {
-                            if let symbol { Image(systemName: symbol(option)) }
-                            Text(title(option))
-                        }
-                        .font(.system(size: height < 32 ? 12 : 13, weight: .semibold))
-                        .foregroundStyle(selected ? Color.white : Color.solidLabel.opacity(0.8))
-                        .padding(.horizontal, height < 32 ? 11 : 14)
-                        .frame(height: height)
-                        .contentShape(Capsule())
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                let selected = option == selection
+                Button { selection = option } label: {
+                    HStack(spacing: 6) {
+                        if let symbol { Image(systemName: symbol(option)) }
+                        Text(title(option))
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(selected ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
-                    .glassEffectID(option, in: glass)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.solidLabel.opacity(selected ? 1 : 0.7))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 13)
+                    .frame(height: 28)
+                    .background {
+                        if selected {
+                            Capsule()
+                                .fill(Color.pill)
+                                .matchedGeometryEffect(id: "pill", in: pill)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
             }
         }
+        .padding(3)
+        .background(.primary.opacity(0.06), in: Capsule())
         .motion(.kazeQuick, value: selection)
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.self) { Text(title($0)).tag($0) }
+            }
+        }
     }
 }

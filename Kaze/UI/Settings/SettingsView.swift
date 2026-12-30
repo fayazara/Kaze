@@ -20,29 +20,23 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
-        case .shortcut: "keyboard.fill"
+        case .general: "gearshape"
+        case .shortcut: "keyboard"
         case .models: "waveform"
         case .formatting: "wand.and.sparkles"
         case .voiceEdits: "pencil.line"
-        case .vocabulary: "character.book.closed.fill"
-        case .history: "clock.fill"
-        case .about: "info.circle.fill"
+        case .vocabulary: "character.book.closed"
+        case .history: "clock"
+        case .about: "info.circle"
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .general: .gray
-        case .shortcut: .blue
-        case .models: .purple
-        case .formatting: .pink
-        case .voiceEdits: .teal
-        case .vocabulary: .orange
-        case .history: .green
-        case .about: .secondary
-        }
-    }
+    /// Sidebar order, in groups.
+    static let groups: [[SettingsPane]] = [
+        [.general, .shortcut],
+        [.models, .formatting, .voiceEdits, .vocabulary],
+        [.history, .about],
+    ]
 }
 
 @Observable
@@ -57,8 +51,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { navigation.selection }, set: { if let value = $0 { navigation.selection = value } })) {
-                ForEach(SettingsPane.allCases) { pane in
-                    row(pane)
+                ForEach(SettingsPane.groups, id: \.self) { group in
+                    Section {
+                        ForEach(group) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 200, max: 240)
@@ -67,21 +63,8 @@ struct SettingsView: View {
             detail
                 .navigationTitle(navigation.selection.title)
                 .environment(navigation)
+                .buttonBorderShape(.capsule)
         }
-        .onAppear { app.permissions.beginWatching() }
-        .onDisappear { app.permissions.endWatching() }
-    }
-
-    private func row(_ pane: SettingsPane) -> some View {
-        Label {
-            Text(pane.title)
-        } icon: {
-            // Symbols have different natural widths; a fixed slot keeps every
-            // title on the same leading edge.
-            Image(systemName: pane.symbol)
-                .frame(width: 20, alignment: .center)
-        }
-        .tag(pane)
     }
 
     @ViewBuilder
@@ -98,31 +81,40 @@ struct SettingsView: View {
         }
     }
 
-    /// Always-visible readiness summary at the bottom of the sidebar.
+    /// Readiness at a glance. When something's missing, clicking goes to it.
     private var statusFooter: some View {
-        let ready = app.permissions.allGranted && app.models.state(of: app.preferences.speechModel).isInstalled
-        return HStack(spacing: 8) {
-            Circle()
-                .fill(ready ? Color.solidLabel.opacity(0.7) : Color.orange)
-                .frame(width: 7, height: 7)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ready ? "Ready" : "Needs attention")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(ready ? "\(app.preferences.shortcut.displayName) · \(app.preferences.speechModel.title)" : readinessHint)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        let problem = problem
+        return Button { if let problem { navigation.selection = problem.pane } } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(problem == nil ? Color.green : Color.orange)
+                    .frame(width: 7, height: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(problem == nil ? "Ready" : "Needs attention")
+                        .font(.callout)
+                    Text(problem?.hint ?? "\(app.preferences.shortcut.displayName) · \(app.preferences.speechModel.title)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer()
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .allowsHitTesting(problem != nil)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
-    private var readinessHint: String {
-        if !app.permissions.microphone { return "Allow microphone access" }
-        if !app.permissions.accessibility { return "Allow Accessibility" }
-        return "Download \(app.preferences.speechModel.title)"
+    private var problem: (hint: String, pane: SettingsPane)? {
+        let model = app.preferences.speechModel
+        if !app.permissions.microphone { return ("Allow microphone access", .general) }
+        if !app.permissions.accessibility { return ("Allow Accessibility", .general) }
+        if !app.models.state(of: model).isInstalled {
+            return (app.models.state(of: model).isBusy ? "Downloading \(model.title)" : "Download \(model.title)", .models)
+        }
+        return nil
     }
 }
 

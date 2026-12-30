@@ -37,13 +37,21 @@ final class AppModel {
         isShortcutActive = dictation.hotkey.isRunning
     }
 
+    /// Starts using `model`, downloading it first if needed. The current
+    /// model keeps working until the new one is ready.
     func selectSpeechModel(_ model: SpeechModel) {
-        preferences.speechModel = model
         if models.state(of: model).isInstalled {
+            models.switchWhenReady = nil
+            preferences.speechModel = model
             models.warmUp(model)
-        } else if model.requiresDownload == false || !models.state(of: model).isDownloading {
-            models.download(model)
+            return
         }
+        if models.state(of: preferences.speechModel).isInstalled {
+            models.switchWhenReady = model
+        } else {
+            preferences.speechModel = model
+        }
+        if !models.state(of: model).isBusy { models.download(model) }
     }
 
     func setShortcut(_ shortcut: Shortcut) {

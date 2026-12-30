@@ -72,6 +72,24 @@ final class WhisperEngine: SpeechEngine {
         return kit
     }
 
+    /// Every language Whisper knows, by its own codes.
+    nonisolated static let languageCodes = """
+        af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr ht hu hy \
+        id is it ja jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa \
+        sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo yue zh
+        """.split(separator: " ").map(String.init)
+
+    /// Whisper's code for a locale identifier such as `pt_BR` or `nb-NO`.
+    nonisolated static func languageCode(for identifier: String) -> String {
+        let code = identifier.split { $0 == "_" || $0 == "-" }.first.map(String.init) ?? identifier
+        return switch code {
+        case "nb": "no"
+        case "fil": "tl"
+        case "jv": "jw"
+        default: code
+        }
+    }
+
     func makeSession(options: RecognitionOptions, onPartial: @escaping @Sendable (String) -> Void) throws -> any TranscriptionSession {
         let englishOnly = model.isEnglishOnly
         let kitTask = Task { try await self.loadedKit() }
@@ -79,7 +97,7 @@ final class WhisperEngine: SpeechEngine {
             let kit = try await kitTask.value
             var decode = DecodingOptions(
                 task: .transcribe,
-                language: englishOnly ? "en" : options.language.map { String($0.prefix(2)) },
+                language: englishOnly ? "en" : options.language.map(Self.languageCode),
                 temperature: 0,
                 usePrefillPrompt: true,
                 detectLanguage: englishOnly ? false : options.language == nil,

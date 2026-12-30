@@ -28,6 +28,9 @@ enum ActivationMode: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// How to start dictating, before the shortcut's name.
+    var verb: String { self == .toggle ? "Tap" : "Hold" }
+
     var symbol: String {
         switch self {
         case .automatic: "hand.tap"
@@ -144,6 +147,13 @@ final class Preferences {
     var showLivePreview: Bool { didSet { defaults.set(showLivePreview, forKey: Key.showLivePreview) } }
     var saveHistory: Bool { didSet { defaults.set(saveHistory, forKey: Key.saveHistory) } }
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Key.hasCompletedOnboarding) } }
+
+    /// Setting an engine up (signing in, adding a key, downloading it) is the
+    /// opt-in, so it takes over and Clean Up turns on.
+    func useCleanUp(_ engine: CleanUpEngine) {
+        cleanUpEngine = engine
+        formattingEnabled = true
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

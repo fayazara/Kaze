@@ -13,7 +13,7 @@ Grab the latest `.dmg` from [GitHub Releases](https://github.com/fayazara/Kaze/r
 1. **Hold your shortcut** (default: `fn`) and talk. A small island grows out of the notch with a live waveform.
 2. **Let go.** Kaze transcribes, optionally cleans the text up, and pastes it where your cursor is. Your clipboard is restored afterwards.
 
-Prefer hands-free? **Tap** the shortcut once instead of holding it; Kaze keeps listening until you tap again. Press `esc` to cancel at any point (you can turn this off in Settings → Shortcut).
+Prefer hands-free? **Tap** the shortcut once instead of holding it; Kaze keeps listening until you tap again. Press `esc` to cancel at any point (you can turn this off in Settings → Shortcut). Cancelled by accident, or a dictation failed? **Recover Last Recording** in the menu bar brings it back.
 
 ```
 shortcut ─▶ microphone (16 kHz) ─▶ speech model ─▶ Clean Up (optional) ─▶ replacements ─▶ paste
@@ -26,6 +26,7 @@ shortcut ─▶ microphone (16 kHz) ─▶ speech model ─▶ Clean Up (optiona
 | **Apple Speech** | Apple | SpeechAnalyzer, built into macOS | Zero setup; shows words live as you speak |
 | **Parakeet v2** | NVIDIA | Core ML on the Neural Engine ([FluidAudio](https://github.com/FluidInference/FluidAudio)) | Fastest and most accurate for English |
 | **Parakeet v3** | NVIDIA | Core ML on the Neural Engine | 25 European languages |
+| **TinyASR** | Telegram | CPU ([tinyasr](https://github.com/dkaraush/tinyasr)) | Tiny 35 MB download for English; shows words live as you speak |
 | **Whisper** (Base, Small English, Large v3 Turbo) | OpenAI | Core ML ([WhisperKit](https://github.com/argmaxinc/WhisperKit)) | 99 languages |
 
 ## Clean Up
@@ -41,7 +42,7 @@ Speech models are encoder-heavy and run continuously, so Kaze runs them through 
 
 ## Also
 
-- **Vocabulary**: custom words that bias Apple Speech and Whisper, plus find-and-replace rules applied to every dictation
+- **Vocabulary**: custom words that bias Apple Speech, TinyASR and Whisper, plus find-and-replace rules applied to every dictation
 - **History**: recent dictations with search and one-click copy, plus words-per-minute and time-saved stats
 - **Microphone picker**, sounds, launch at login, Sparkle auto-updates
 
@@ -66,4 +67,4 @@ Releases are cut with `go run ./cmd/kaze-release` (see `.agents/skills/release-k
 
 ## License
 
-MIT. S1-mini is Apache 2.0 with a naming clause; see its [model card](https://huggingface.co/superwhisper/s1-mini).
+MIT. TinyASR (`Vendor/TinyASR`) and its models are Apache 2.0. S1-mini is Apache 2.0 with a naming clause; see its [model card](https://huggingface.co/superwhisper/s1-mini).

@@ -51,6 +51,22 @@ final class DictationController {
     /// Whether this session dictates text or speaks a voice edit.
     private(set) var mode: HotkeyMonitor.Binding = .dictate
 
+    /// The last recording that never became text, because transcription
+    /// failed or it was cancelled. Kept in memory only, so it can be recovered.
+    private(set) var recoverable: Recording?
+    /// Why the last dictation was pasted without Clean Up, if it was.
+    private(set) var cleanUpError: String?
+
+    struct Recording {
+        let audio: [Float]
+        let peak: Float
+        let model: SpeechModel
+        let mode: HotkeyMonitor.Binding
+
+        var duration: TimeInterval { Double(audio.count) / AudioRecorder.sampleRate }
+        var hasSpeech: Bool { duration > 0.3 && peak >= DictationController.speechLevelThreshold }
+    }
+
     static let levelCount = 28
 
     @ObservationIgnored private let preferences: Preferences
@@ -64,6 +80,8 @@ final class DictationController {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var session: (any TranscriptionSession)?
     @ObservationIgnored private var sessionModel: SpeechModel = .apple
+    /// The finished recording being transcribed.
+    @ObservationIgnored private var recording: Recording?
     @ObservationIgnored private var pressedAt: Date?
     @ObservationIgnored private var resetTask: Task<Void, Never>?
     @ObservationIgnored private var maxDurationTask: Task<Void, Never>?
@@ -78,7 +96,9 @@ final class DictationController {
     private static let tailPadding: Duration = .milliseconds(180)
     private static let maxDuration: Duration = .seconds(10 * 60)
     /// Recordings whose loudest moment stays below this are treated as silence.
-    private static let speechLevelThreshold: Float = 0.18
+    fileprivate static let speechLevelThreshold: Float = 0.18
+    /// Cancelled recordings shorter than this aren't worth offering back.
+    private static let recoverableDuration: TimeInterval = 3
 
     /// While `true`, the shortcut is ignored (e.g. while recording a new one).
     var isPaused = false
@@ -166,7 +186,7 @@ final class DictationController {
             return
         }
         guard models.state(of: model).isInstalled else {
-            fail("\(model.title) isn't downloaded yet")
+            fail(models.state(of: model).isBusy ? "\(model.title) is still downloading" : "\(model.title) isn't downloaded yet")
             return
         }
         if mode == .edit, voiceEditEngine == nil {
@@ -211,8 +231,7 @@ final class DictationController {
             Task { try? await cleaner.prepare() }
         }
 
-        recorder.onSamples = { samples in session.append(samples) }
-        recorder.onLevel = { [weak self] level in
+        let onLevel: @Sendable (Float) -> Void = { [weak self] level in
             Task { @MainActor in
                 guard let self, self.generation == generation else { return }
                 self.levels.removeFirst()
@@ -222,7 +241,7 @@ final class DictationController {
 
         Task {
             do {
-                try await recorder.start(deviceID: preferences.microphoneID)
+                try await recorder.start(deviceID: preferences.microphoneID, onSamples: { session.append($0) }, onLevel: onLevel)
             } catch {
                 guard self.generation == generation else { return }
                 session.cancel()
@@ -254,33 +273,78 @@ final class DictationController {
             guard self.generation == generation else { return }
             Sounds.play(.stop, enabled: preferences.playSounds)
 
-            let duration = Double(audio.count) / AudioRecorder.sampleRate
-            guard duration > 0.3, peak >= Self.speechLevelThreshold else {
+            let recording = Recording(audio: audio, peak: peak, model: model, mode: mode)
+            guard recording.hasSpeech else {
                 session.cancel()
                 nothingHeard()
                 return
             }
-
-            do {
-                // A model still compiling after download can take minutes.
-                let timeout = max(20, duration * 1.5) + (isWaitingForModel ? 300 : 0)
-                let raw = try await withTimeout(seconds: timeout) {
-                    try await session.finish(audio: audio)
-                }
-                guard self.generation == generation else { return }
-                if mode == .edit {
-                    await deliverEdit(instruction: TextPolisher.clean(raw), model: model, duration: duration, stoppedAt: stoppedAt, generation: generation)
-                } else {
-                    try await deliver(raw: TextPolisher.clean(raw), model: model, duration: duration, stoppedAt: stoppedAt, generation: generation)
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                guard self.generation == generation else { return }
-                log.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
-                fail(error is TimeoutError ? "Transcription took too long" : error.localizedDescription)
-            }
+            await transcribe(recording, with: session, stoppedAt: stoppedAt, generation: generation)
         }
+    }
+
+    private func transcribe(_ recording: Recording, with session: any TranscriptionSession, stoppedAt: Date, generation: Int) async {
+        self.recording = recording
+        let duration = recording.duration
+        let raw: String
+        do {
+            // A model still compiling after download can take minutes.
+            let timeout = max(20, duration * 1.5) + (isWaitingForModel ? 300 : 0)
+            raw = TextPolisher.clean(try await withTimeout(seconds: timeout) {
+                try await session.finish(audio: recording.audio)
+            })
+        } catch {
+            guard self.generation == generation else { return }
+            log.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
+            session.cancel()
+            recoverable = recording
+            fail((error is TimeoutError ? "Took too long" : "Couldn't transcribe") + ". Try again from the menu bar.")
+            return
+        }
+        guard self.generation == generation else { return }
+        recoverable = nil
+        if recording.mode == .edit {
+            await deliverEdit(instruction: raw, model: recording.model, duration: duration, stoppedAt: stoppedAt, generation: generation)
+        } else {
+            await deliver(raw: raw, model: recording.model, duration: duration, stoppedAt: stoppedAt, generation: generation)
+        }
+    }
+
+    /// Transcribes the recording that failed or was cancelled, with whichever
+    /// model is selected now, and pastes it into the focused app.
+    func recover() {
+        guard !phase.isActive, let lost = recoverable else { return }
+        let model = preferences.speechModel
+        guard models.state(of: model).isInstalled else {
+            fail("\(model.title) isn't downloaded yet")
+            return
+        }
+        let session: any TranscriptionSession
+        do {
+            let options = RecognitionOptions(vocabulary: vocabulary.words, language: preferences.language)
+            session = try models.engine(for: model).makeSession(options: options, onPartial: { _ in })
+        } catch {
+            fail(error.localizedDescription)
+            return
+        }
+        resetTask?.cancel()
+        generation += 1
+        let generation = generation
+        let recording = Recording(audio: lost.audio, peak: lost.peak, model: model, mode: lost.mode)
+        self.session = session
+        mode = lost.mode
+        sessionModel = model
+        targetApp = NSWorkspace.shared.frontmostApplication
+        let now = Date()
+        listeningSince = now.addingTimeInterval(-recording.duration)
+        stoppedAt = now
+        liveText = ""
+        phase = .transcribing
+        hotkey.capturesEscape = preferences.escapeToCancel
+        models.beginUse(model)
+        isWaitingForModel = models.warmingModel == model
+        session.append(recording.audio)
+        Task { await transcribe(recording, with: session, stoppedAt: now, generation: generation) }
     }
 
     func cancel(silently: Bool) {
@@ -290,8 +354,13 @@ final class DictationController {
         session = nil
         maxDurationTask?.cancel()
         hotkey.capturesEscape = false
-        let recorder = recorder
-        Task { _ = await recorder.stop() }
+        let (model, mode, transcribing) = (sessionModel, mode, recording)
+        recording = nil
+        Task {
+            let (audio, peak) = await recorder.stop()
+            let cancelled = transcribing ?? Recording(audio: audio, peak: peak, model: model, mode: mode)
+            if !silently, cancelled.hasSpeech, cancelled.duration >= Self.recoverableDuration { recoverable = cancelled }
+        }
         liveText = ""
         listeningSince = nil
         phase = .idle
@@ -299,13 +368,14 @@ final class DictationController {
         if !silently { Sounds.play(.cancel, enabled: preferences.playSounds) }
     }
 
-    private func deliver(raw: String, model: SpeechModel, duration: TimeInterval, stoppedAt: Date, generation: Int) async throws {
+    private func deliver(raw: String, model: SpeechModel, duration: TimeInterval, stoppedAt: Date, generation: Int) async {
         guard !raw.isEmpty else {
             nothingHeard()
             return
         }
 
         var text = raw
+        cleanUpError = nil
         if shouldFormat {
             phase = .formatting
             let rule = preferences.appStyles.first { $0.bundleID == targetApp?.bundleIdentifier }
@@ -333,6 +403,7 @@ final class DictationController {
             } catch {
                 guard self.generation == generation else { return }
                 log.error("Formatting failed, using raw transcript: \(error.localizedDescription, privacy: .public)")
+                cleanUpError = error is TimeoutError ? "\(preferences.cleanUpEngine.title) took too long." : error.localizedDescription
             }
             // S1-mini holds ~1.4 GB and reloads in under a second while the
             // next dictation is being spoken, so don't keep it around.
@@ -455,6 +526,7 @@ final class DictationController {
 
     private func finish(_ final: DictationPhase, after seconds: Double) {
         session = nil
+        recording = nil
         models.endUse()
         isWaitingForModel = false
         hotkey.capturesEscape = false
@@ -492,16 +564,28 @@ final class DictationController {
 struct TimeoutError: Error {}
 
 /// Runs `operation`, throwing `TimeoutError` if it takes longer than `seconds`.
+/// Returns on time even when the operation ignores cancellation, as engines
+/// blocked in native code do; a task group would wait for it to end.
 func withTimeout<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            try await Task.sleep(for: .seconds(seconds))
-            throw TimeoutError()
+    let (results, continuation) = AsyncThrowingStream.makeStream(of: T.self)
+    let work = Task.detached(priority: .userInitiated) {
+        do {
+            continuation.yield(try await operation())
+            continuation.finish()
+        } catch {
+            continuation.finish(throwing: error)
         }
-        defer { group.cancelAll() }
-        return try await group.next()!
     }
+    let timer = Task.detached {
+        try await Task.sleep(for: .seconds(seconds))
+        continuation.finish(throwing: TimeoutError())
+    }
+    defer {
+        work.cancel()
+        timer.cancel()
+    }
+    for try await result in results { return result }
+    throw CancellationError()
 }
 
 #if DEBUG

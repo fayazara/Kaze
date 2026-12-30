@@ -9,35 +9,18 @@ struct GeneralPane: View {
     var body: some View {
         @Bindable var prefs = app.preferences
         SettingsPage {
-            Section {
-                PermissionRow(
-                    title: "Microphone",
-                    detail: "To hear you while you dictate.",
-                    symbol: "mic.fill",
-                    granted: app.permissions.microphone,
-                    action: { Task { await app.permissions.requestMicrophone() } }
-                )
-                PermissionRow(
-                    title: "Accessibility",
-                    detail: "For the global shortcut and to paste into other apps.",
-                    symbol: "accessibility",
-                    granted: app.permissions.accessibility,
-                    action: {
-                        AVPermissions.promptForAccessibility()
-                        AVPermissions.openAccessibilitySettings()
-                    }
-                )
-            } header: {
-                Text("Permissions")
-            }
+            if !app.permissions.allGranted { permissions }
 
-            Section("Microphone") {
-                Picker("Input", selection: $prefs.microphoneID) {
+            Section {
+                Picker("Input device", selection: $prefs.microphoneID) {
                     Text("System Default" + (AudioInputDevice.defaultDeviceName.map { " (\($0))" } ?? ""))
                         .tag(String?.none)
                     if !devices.isEmpty { Divider() }
                     ForEach(devices) { device in
                         Text(device.name).tag(String?.some(device.id))
+                    }
+                    if let id = prefs.microphoneID, !devices.contains(where: { $0.id == id }) {
+                        Text("Disconnected (using the default)").tag(String?.some(id))
                     }
                 }
             }
@@ -55,7 +38,7 @@ struct GeneralPane: View {
                 Toggle("Play sounds", isOn: $prefs.playSounds)
                 Toggle(isOn: $prefs.showLivePreview) {
                     Text("Show words live in the notch")
-                    Text("Available with Apple Speech, which transcribes as you speak.")
+                    Text("Works with Apple Speech and TinyASR.")
                 }
             }
 
@@ -66,9 +49,37 @@ struct GeneralPane: View {
                     Button("Run Setup Again…") { WindowManager.shared.showOnboarding() }
                 }
             }
+
+            if app.permissions.allGranted { permissions }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in devices = AudioInputDevice.all() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in devices = AudioInputDevice.all() }
+        // Login items can also be changed in System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in launchAtLogin = LoginItem.isEnabled }
+    }
+
+    private var permissions: some View {
+        Section {
+            PermissionRow(
+                title: "Microphone",
+                detail: "To hear you while you dictate.",
+                symbol: "mic.fill",
+                granted: app.permissions.microphone,
+                action: { Task { await app.permissions.requestMicrophone() } }
+            )
+            PermissionRow(
+                title: "Accessibility",
+                detail: "For the global shortcut and to paste into other apps.",
+                symbol: "accessibility",
+                granted: app.permissions.accessibility,
+                action: {
+                    AVPermissions.promptForAccessibility()
+                    AVPermissions.openAccessibilitySettings()
+                }
+            )
+        } header: {
+            Text("Permissions")
+        }
     }
 }
 
@@ -82,8 +93,7 @@ struct PermissionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(granted ? Color.solidLabel.opacity(0.8) : Color.orange)
+                .foregroundStyle(granted ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -97,9 +107,8 @@ struct PermissionRow: View {
                     .foregroundStyle(.secondary)
                     .font(.callout)
             } else {
-                GlassCapsuleButton(title: "Allow", height: 28, action: action)
+                Button("Allow", action: action)
             }
         }
-        .animation(.easeOut, value: granted)
     }
 }

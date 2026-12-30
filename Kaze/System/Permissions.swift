@@ -43,7 +43,7 @@ final class PermissionMonitor {
     private(set) var accessibility = AXIsProcessTrusted()
 
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var watchers = 0
+    @ObservationIgnored private var watchers = Set<ObjectIdentifier>()
     @ObservationIgnored var onAccessibilityGranted: (() -> Void)?
 
     var allGranted: Bool { microphone && accessibility }
@@ -55,8 +55,8 @@ final class PermissionMonitor {
         accessibility = trusted
     }
 
-    func beginWatching() {
-        watchers += 1
+    func beginWatching(_ watcher: AnyObject) {
+        watchers.insert(ObjectIdentifier(watcher))
         guard timer == nil else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -64,9 +64,9 @@ final class PermissionMonitor {
         }
     }
 
-    func endWatching() {
-        watchers = max(0, watchers - 1)
-        guard watchers == 0 else { return }
+    func endWatching(_ watcher: AnyObject) {
+        watchers.remove(ObjectIdentifier(watcher))
+        guard watchers.isEmpty else { return }
         timer?.invalidate()
         timer = nil
     }

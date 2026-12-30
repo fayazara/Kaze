@@ -11,6 +11,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
         let menu = NSMenu()
         menu.delegate = self
+        // Otherwise AppKit enables every item that has an action.
+        menu.autoenablesItems = false
         item.menu = menu
         updateIcon()
         observe()
@@ -55,8 +57,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let prefs = app.preferences
+        // Permissions aren't watched while Kaze's windows are closed.
+        app.permissions.refresh()
 
         menu.addItem(statusItem())
+        if app.dictation.cleanUpError != nil {
+            let failed = NSMenuItem(title: "Clean Up failed last time…", action: #selector(openCleanUp), keyEquivalent: "")
+            failed.target = self
+            failed.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil)
+            menu.addItem(failed)
+        }
         menu.addItem(.separator())
 
         let dictate = NSMenuItem(title: app.dictation.phase.isListening ? "Stop Dictation" : "Start Dictation",
@@ -64,15 +74,23 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         dictate.target = self
         dictate.isEnabled = app.models.state(of: prefs.speechModel).isInstalled
         menu.addItem(dictate)
+        if let lost = app.dictation.recoverable {
+            let length = Duration.seconds(lost.duration).formatted(.units(allowed: [.minutes, .seconds], width: .narrow))
+            let recover = NSMenuItem(title: "Recover Last Recording (\(length))", action: #selector(recoverDictation), keyEquivalent: "")
+            recover.target = self
+            recover.isEnabled = !app.dictation.phase.isActive
+            menu.addItem(recover)
+        }
 
         let recent = app.history.items.prefix(5)
         if !recent.isEmpty {
-            let header = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+            let header = NSMenuItem(title: "Copy Recent", action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(.separator())
             menu.addItem(header)
             for entry in recent {
-                let title = entry.text.count > 48 ? String(entry.text.prefix(46)) + "…" : entry.text
+                let line = entry.text.split(whereSeparator: \.isNewline).joined(separator: " ")
+                let title = line.count > 48 ? String(line.prefix(46)) + "…" : line
                 let row = NSMenuItem(title: title, action: #selector(copyRecent(_:)), keyEquivalent: "")
                 row.target = self
                 row.representedObject = entry.text
@@ -83,6 +101,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(modelMenu())
+        menu.addItem(microphoneMenu())
         let cleanUp = NSMenuItem(title: "Clean Up", action: #selector(toggleCleanUp), keyEquivalent: "")
         cleanUp.target = self
         cleanUp.state = prefs.formattingEnabled ? .on : .off
@@ -109,14 +128,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if !app.permissions.microphone {
             title = "Allow microphone access…"
             action = #selector(openGeneral)
-        } else if !app.isShortcutActive {
+        } else if !app.isShortcutActive || !app.permissions.accessibility {
             title = "Allow Accessibility to use the shortcut…"
             action = #selector(openGeneral)
         } else if !app.models.state(of: prefs.speechModel).isInstalled {
-            title = "Download \(prefs.speechModel.title)…"
+            title = app.models.state(of: prefs.speechModel).isBusy ? "Downloading \(prefs.speechModel.title)…" : "Download \(prefs.speechModel.title)…"
             action = #selector(openModels)
         } else {
-            title = "Hold \(prefs.shortcut.displayName) to dictate"
+            title = "\(prefs.activationMode.verb) \(prefs.shortcut.displayName) to dictate"
             action = nil
         }
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -146,6 +165,31 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         return parent
     }
 
+    private func microphoneMenu() -> NSMenuItem {
+        let parent = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        let devices = AudioInputDevice.all()
+        let current = devices.first { $0.id == app.preferences.microphoneID }?.id
+        func add(_ title: String, id: String?) {
+            let row = NSMenuItem(title: title, action: #selector(chooseMicrophone(_:)), keyEquivalent: "")
+            row.target = self
+            row.representedObject = id
+            row.state = current == id ? .on : .off
+            submenu.addItem(row)
+        }
+        add("System Default" + (AudioInputDevice.defaultDeviceName.map { " (\($0))" } ?? ""), id: nil)
+        if !devices.isEmpty { submenu.addItem(.separator()) }
+        for device in devices { add(device.name, id: device.id) }
+        parent.submenu = submenu
+        return parent
+    }
+
+    @objc private func chooseMicrophone(_ sender: NSMenuItem) {
+        app.preferences.microphoneID = sender.representedObject as? String
+    }
+
+    @objc private func recoverDictation() { app.dictation.recover() }
+    @objc private func openCleanUp() { WindowManager.shared.showSettings(.formatting) }
     @objc private func toggleDictation() { app.dictation.toggleFromUI() }
     @objc private func toggleCleanUp() { app.preferences.formattingEnabled.toggle() }
     @objc private func openSettings() { WindowManager.shared.showSettings() }

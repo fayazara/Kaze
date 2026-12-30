@@ -31,17 +31,37 @@ final class HistoryStore {
     private let url: URL
     private static let limit = 500
 
+    /// Totals for everything ever dictated; `items` only keeps the most recent.
+    private(set) var totalWords: Int { didSet { UserDefaults.standard.set(totalWords, forKey: "v1.totalWords") } }
+    private(set) var totalDuration: TimeInterval { didSet { UserDefaults.standard.set(totalDuration, forKey: "v1.totalDuration") } }
+
     init(url: URL = StorageLocations.history) {
         self.url = url
+        totalWords = 0
+        totalDuration = 0
         if let data = try? Data(contentsOf: url) {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             items = (try? decoder.decode([HistoryItem].self, from: data)) ?? []
         }
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "v1.totalWords") != nil {
+            totalWords = defaults.integer(forKey: "v1.totalWords")
+            totalDuration = defaults.double(forKey: "v1.totalDuration")
+        } else {
+            let dictated = items.filter { $0.isVoiceEdit != true }
+            totalWords = dictated.reduce(0) { $0 + $1.wordCount }
+            totalDuration = dictated.reduce(0) { $0 + $1.duration }
+        }
     }
 
     func add(_ item: HistoryItem) {
         items.insert(item, at: 0)
+        // Voice edits are written by a model, not dictated.
+        if item.isVoiceEdit != true {
+            totalWords += item.wordCount
+            totalDuration += item.duration
+        }
         if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
         save()
     }
@@ -53,16 +73,15 @@ final class HistoryStore {
 
     func clear() {
         items.removeAll()
+        totalWords = 0
+        totalDuration = 0
         save()
     }
-
-    var totalWords: Int { items.reduce(0) { $0 + $1.wordCount } }
-    var totalDuration: TimeInterval { items.reduce(0) { $0 + $1.duration } }
 
     private func save() {
         let items = items
         let url = url
-        Task.detached(priority: .utility) {
+        StorageLocations.writes.async {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             _ = StorageLocations.ensure(url.deletingLastPathComponent())

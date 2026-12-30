@@ -57,7 +57,7 @@ struct IslandView: View {
         switch dictation.phase {
         case .idle: return .closed
         case .listening: return dictation.liveText.isEmpty ? .compact : .expanded
-        case .failed: return .expanded
+        case .failed, .done(pasted: false): return .expanded
         default: return .compact   // includes .nothingHeard
         }
     }
@@ -86,8 +86,10 @@ struct IslandView: View {
     }
 
     private var expandedContentHeight: CGFloat {
-        if case .failed = dictation.phase { return 34 }
-        return 52
+        switch dictation.phase {
+        case .failed, .done: 34
+        default: 52
+        }
     }
 
     private var bottomRadius: CGFloat {
@@ -212,7 +214,6 @@ struct IslandView: View {
             Image(systemName: "checkmark")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
-                .symbolEffect(.bounce, value: dictation.phase)
         case .failed, .nothingHeard, .idle:
             EmptyView()
         }
@@ -249,6 +250,11 @@ struct IslandView: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
+        case .done:
+            Text("Copied. Press ⌘V to paste it.")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity)
         default:
             Text(dictation.liveText)
                 .font(.system(size: 13, weight: .medium))

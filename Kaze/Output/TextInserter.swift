@@ -11,6 +11,8 @@ final class TextInserter {
     }
 
     private var pendingRestore: Task<Void, Never>?
+    /// What the user had copied, while our text is still on the clipboard.
+    private var borrowed: (items: [NSPasteboardItem], changeCount: Int)?
 
     func insert(_ text: String, restoreClipboard: Bool) async -> Outcome {
         let pasteboard = NSPasteboard.general
@@ -22,7 +24,16 @@ final class TextInserter {
             return .copiedToClipboard
         }
 
-        let saved = restoreClipboard ? Self.snapshot(pasteboard) : nil
+        // Dictating again before the last restore: what's on the clipboard is
+        // our own text, so carry the user's content over instead.
+        let saved: [NSPasteboardItem]? = if !restoreClipboard {
+            nil
+        } else if let borrowed, borrowed.changeCount == pasteboard.changeCount {
+            borrowed.items
+        } else {
+            Self.snapshot(pasteboard)
+        }
+        borrowed = nil
 
         pasteboard.clearContents()
         let item = NSPasteboardItem()
@@ -36,21 +47,18 @@ final class TextInserter {
         Self.postCommandV()
 
         if let saved {
+            borrowed = (saved, ourChangeCount)
             // Give the target app time to read the pasteboard before restoring.
             pendingRestore = Task {
                 try? await Task.sleep(for: .milliseconds(600))
-                guard !Task.isCancelled, pasteboard.changeCount == ourChangeCount else { return }
+                guard !Task.isCancelled else { return }
+                borrowed = nil
+                guard pasteboard.changeCount == ourChangeCount else { return }
                 pasteboard.clearContents()
                 if !saved.isEmpty { pasteboard.writeObjects(saved) }
             }
         }
         return .pasted
-    }
-
-    func copy(_ text: String) {
-        pendingRestore?.cancel()
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 
     private static func snapshot(_ pasteboard: NSPasteboard) -> [NSPasteboardItem] {

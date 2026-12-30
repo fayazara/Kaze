@@ -49,8 +49,6 @@ struct OnboardingView: View {
         }
         .frame(width: 680, height: 560)
         .background(.background)
-        .onAppear { app.permissions.beginWatching() }
-        .onDisappear { app.permissions.endWatching() }
     }
 
     private var footer: some View {
@@ -227,9 +225,12 @@ private struct ModelStep: View {
         VStack(alignment: .leading, spacing: 18) {
             StepHeader(title: "Pick a voice engine", subtitle: "All of them run on your Mac. You can switch or add more later in Settings.")
             VStack(spacing: 8) {
-                ModelCard(model: .apple, isSelected: app.preferences.speechModel == .apple, badge: "No download", compact: true)
-                ModelCard(model: .parakeetV2, isSelected: app.preferences.speechModel == .parakeetV2, badge: "Best for English", compact: true)
-                ModelCard(model: .whisperLargeTurbo, isSelected: app.preferences.speechModel == .whisperLargeTurbo, badge: "99 languages", compact: true)
+                ForEach([(SpeechModel.apple, "No download"), (.parakeetV2, "Best for English"), (.tinyASR, "Tiny"), (.whisperLargeTurbo, "Any language")], id: \.0) { model, tag in
+                    ModelRow(model: model, tag: tag)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .surface()
+                }
             }
             Spacer(minLength: 0)
         }
@@ -247,11 +248,11 @@ private struct CleanUpStep: View {
             VStack(spacing: 22) {
                 CleanUpDemo()
 
-                GlassSegmentedPicker(
+                PillPicker(
+                    label: "Clean Up model",
                     options: CleanUpEngine.allCases,
                     selection: $prefs.cleanUpEngine,
-                    title: \.shortTitle,
-                    height: 28
+                    title: \.shortTitle
                 )
 
                 GlassEffectContainer(spacing: 8) {
@@ -276,7 +277,7 @@ extension CleanUpStep {
     @ViewBuilder
     var engineControl: some View {
         @Bindable var prefs = app.preferences
-        let onOff = GlassSegmentedPicker(options: [false, true], selection: $prefs.formattingEnabled, title: { $0 ? "On" : "Off" })
+        let onOff = PillPicker(label: "Clean Up", options: [false, true], selection: $prefs.formattingEnabled, title: { $0 ? "On" : "Off" })
         switch prefs.cleanUpEngine {
         case .chatGPT:
             switch app.models.chatGPT.status {
@@ -292,7 +293,7 @@ extension CleanUpStep {
                 if account.hasKey {
                     onOff
                 } else {
-                    APIKeyField(account: account, engine: prefs.cleanUpEngine, height: 30)
+                    APIKeyField(account: account, engine: prefs.cleanUpEngine)
                         .frame(maxWidth: 380)
                         .id(prefs.cleanUpEngine)
                 }
@@ -421,7 +422,8 @@ private struct ShortcutStep: View {
                 ShortcutRecorderView(shortcut: prefs.shortcut, prominent: true) { app.setShortcut($0) }
 
                 VStack(spacing: 8) {
-                    GlassSegmentedPicker(
+                    PillPicker(
+                        label: "Activation",
                         options: ActivationMode.allCases,
                         selection: $prefs.activationMode,
                         title: \.shortTitle,
@@ -462,7 +464,7 @@ private struct ShortcutStep: View {
                     .scrollContentBackground(.hidden)
                     .focused($practiceFocused)
                 if practice.isEmpty {
-                    Text(app.isShortcutActive ? "Try it: click here, hold \(prefs.shortcut.displayName) and say something…" : "The shortcut starts working once Accessibility is allowed.")
+                    Text(app.isShortcutActive ? "Try it: click here, \(prefs.activationMode.verb.lowercased()) \(prefs.shortcut.displayName) and say something…" : "The shortcut starts working once Accessibility is allowed.")
                         .font(.body)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 5)
@@ -499,7 +501,7 @@ private struct DoneStep: View {
             Text("You're all set")
                 .font(.system(size: 30, weight: .bold))
             HStack(spacing: 8) {
-                Text("Hold")
+                Text(app.preferences.activationMode.verb)
                 ShortcutCaps(shortcut: app.preferences.shortcut)
                 Text("anywhere to dictate. Press esc to cancel.")
             }

@@ -25,10 +25,10 @@ struct ShortcutRecorderView: View {
                     Text("Press the keys you want to use")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .transition(.blurReplace)
+                        .transition(.opacity)
                 } else {
                     ShortcutCaps(shortcut: isRecording ? .modifiers(liveHeld) : shortcut, size: .large)
-                        .transition(.blurReplace)
+                        .transition(.opacity)
                 }
             }
             .frame(height: 56)
@@ -50,16 +50,16 @@ struct ShortcutRecorderView: View {
                 if isRecording && liveHeld.isEmpty {
                     Text("Press keys…")
                         .foregroundStyle(.secondary)
-                        .transition(.blurReplace)
+                        .transition(.opacity)
                 } else {
                     ShortcutCaps(shortcut: isRecording ? .modifiers(liveHeld) : shortcut)
-                        .transition(.blurReplace)
+                        .transition(.opacity)
                 }
             }
             .motion(.kazeQuick, value: liveHeld)
             .motion(value: isRecording)
 
-            GlassCapsuleButton(title: isRecording ? "Cancel" : "Change", height: 28) {
+            Button(isRecording ? "Cancel" : "Change") {
                 isRecording ? stopRecording() : startRecording()
             }
         }

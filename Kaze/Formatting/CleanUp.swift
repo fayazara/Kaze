@@ -35,7 +35,7 @@ enum CleanUpEngine: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// For tight spaces such as onboarding's segmented picker.
+    /// For tight spaces such as onboarding's tabs.
     var shortTitle: String { title }
 
     /// Whether transcripts leave the Mac.

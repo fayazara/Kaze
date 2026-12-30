@@ -144,8 +144,7 @@ final class ChatGPTAccount {
                 credentials = new
                 email = new.email
                 status = .signedIn
-                // Picking ChatGPT started this sign-in, so turn Clean Up on.
-                if Preferences.shared.cleanUpEngine == .chatGPT { Preferences.shared.formattingEnabled = true }
+                Preferences.shared.useCleanUp(.chatGPT)
                 NSApp.activate()
                 await loadModels()
             } catch is CancellationError {

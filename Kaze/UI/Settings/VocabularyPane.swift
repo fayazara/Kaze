@@ -6,7 +6,6 @@ struct VocabularyPane: View {
     @State private var find = ""
     @State private var replace = ""
     @FocusState private var focus: Field?
-    @Namespace private var chips
 
     private enum Field { case word, find, replace }
 
@@ -16,26 +15,24 @@ struct VocabularyPane: View {
                 HStack(spacing: 8) {
                     InsetField(prompt: "Add a name, product or term", text: $newWord, onSubmit: addWord)
                         .focused($focus, equals: .word)
-                    GlassIconButton(systemImage: "plus", help: "Add word", size: 30, action: addWord)
+                    Button("Add", action: addWord)
                         .disabled(newWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
 
                 if !app.vocabulary.words.isEmpty {
-                    GlassEffectContainer(spacing: 6) {
-                        FlowLayout(spacing: 6) {
-                            ForEach(app.vocabulary.words, id: \.self) { word in
-                                WordChip(word: word) { app.vocabulary.removeWord(word) }
-                                    .glassEffectID(word, in: chips)
-                            }
+                    FlowLayout(spacing: 6) {
+                        ForEach(app.vocabulary.words, id: \.self) { word in
+                            WordChip(word: word) { app.vocabulary.removeWord(word) }
                         }
                     }
                     .padding(.vertical, 2)
-                    .motion(value: app.vocabulary.words)
                 }
             } header: {
-                Text("Custom Words")
+                Text("Custom words")
             } footer: {
-                Text("Names and jargon Apple Speech and Whisper should spell your way.")
+                Text("Names and jargon to spell your way. " + (biased
+                    ? "\(app.preferences.speechModel.title) listens for these."
+                    : "\(app.preferences.speechModel.title) can't use these; add a replacement instead, or switch to Apple Speech, TinyASR or Whisper."))
             }
 
             Section {
@@ -47,7 +44,7 @@ struct VocabularyPane: View {
                         .foregroundStyle(.tertiary)
                     InsetField(prompt: "…write", text: $replace, onSubmit: addReplacement)
                         .focused($focus, equals: .replace)
-                    GlassIconButton(systemImage: "plus", help: "Add replacement", size: 30, action: addReplacement)
+                    Button("Add", action: addReplacement)
                         .disabled(find.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
 
@@ -61,6 +58,8 @@ struct VocabularyPane: View {
             }
         }
     }
+
+    private var biased: Bool { app.preferences.speechModel.usesVocabulary }
 
     private func addWord() {
         app.vocabulary.addWord(newWord)
@@ -121,19 +120,17 @@ private struct WordChip: View {
             .opacity(hovering ? 1 : 0.45)
             .help("Remove")
         }
-        .padding(.leading, 11)
-        .padding(.trailing, 6)
-        .frame(height: 28)
-        .glassEffect(.regular, in: .capsule)
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
+        .frame(height: 24)
+        .background(.primary.opacity(0.07), in: Capsule())
         .onHover { hovering = $0 }
-        .motion(.kazeQuick, value: hovering)
     }
 }
 
 private struct ReplacementRow: View {
     let item: Replacement
     let remove: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -147,16 +144,12 @@ private struct ReplacementRow: View {
                 .italic(item.replace.isEmpty)
             Spacer()
             Button(action: remove) {
-                Image(systemName: "minus.circle.fill")
+                Image(systemName: "minus.circle")
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .opacity(hovering ? 1 : 0)
             .help("Remove")
         }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .motion(.kazeQuick, value: hovering)
     }
 }
 

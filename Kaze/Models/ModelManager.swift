@@ -16,6 +16,9 @@ enum InstallState: Equatable {
 
     var isInstalled: Bool { self == .installed }
 
+    /// On its way to being installed.
+    var isBusy: Bool { isDownloading || self == .preparing }
+
     var isDownloading: Bool {
         if case .downloading = self { return true }
         return false
@@ -32,6 +35,9 @@ final class ModelManager {
     /// The model currently being loaded into memory, for the "warming up" hint.
     private(set) var warmingModel: SpeechModel?
     private(set) var lastWarmUpError: String?
+    /// The model to start using once its download finishes. Until then the
+    /// current one keeps working.
+    var switchWhenReady: SpeechModel?
 
     let formatter = S1MiniFormatter()
     let ruleCleaner = RuleCleaner()
@@ -116,6 +122,8 @@ final class ModelManager {
                 speechStates[model] = ParakeetEngine.isInstalled(model) ? .installed : .notInstalled
             case .phonon:
                 speechStates[model] = PhononEngine.isInstalled(model) ? .installed : .notInstalled
+            case .tinyASR:
+                speechStates[model] = TinyASREngine.isInstalled(model) ? .installed : .notInstalled
             case .whisper:
                 speechStates[model] = WhisperEngine.isInstalled(model) ? .installed : .notInstalled
             }
@@ -147,6 +155,7 @@ final class ModelManager {
         case .apple: AppleSpeechEngine()
         case .parakeet: ParakeetEngine(model: model)
         case .phonon: PhononEngine(model: model)
+        case .tinyASR: TinyASREngine(model: model)
         case .whisper: WhisperEngine(model: model)
         }
         engines[model] = engine
@@ -237,6 +246,8 @@ final class ModelManager {
                     try await ParakeetEngine.download(model, progress: report)
                 case .phonon:
                     try await PhononEngine.download(model, progress: report)
+                case .tinyASR:
+                    try await TinyASREngine.download(model, progress: report)
                 case .whisper:
                     try await WhisperEngine.download(model, progress: report)
                 }
@@ -246,10 +257,15 @@ final class ModelManager {
                     do {
                         try await engine(for: model).prepare()
                     } catch {
+                        if switchWhenReady == model { switchWhenReady = nil }
                         log.error("Preparing \(model.title, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
                     }
                 }
                 speechStates[model] = .installed
+                if switchWhenReady == model {
+                    switchWhenReady = nil
+                    Preferences.shared.speechModel = model
+                }
                 if Preferences.shared.speechModel == model {
                     warmUp(model)
                 } else {
@@ -270,6 +286,7 @@ final class ModelManager {
         downloads[model.rawValue]?.cancel()
         downloads[model.rawValue] = nil
         speechStates[model] = .notInstalled
+        if switchWhenReady == model { switchWhenReady = nil }
     }
 
     func delete(_ model: SpeechModel) {
@@ -282,10 +299,18 @@ final class ModelManager {
             try? FileManager.default.removeItem(at: ParakeetEngine.directory(for: model))
         case .phonon:
             try? FileManager.default.removeItem(at: PhononEngine.directory(for: model))
+        case .tinyASR:
+            try? FileManager.default.removeItem(at: TinyASREngine.directory(for: model))
         case .whisper:
             WhisperEngine.delete(model)
         }
         speechStates[model] = .notInstalled
+        if Preferences.shared.speechModel == model {
+            // Keep dictation working with whatever is left.
+            let fallback = SpeechModel.pickerOrder.first { state(of: $0).isInstalled } ?? .apple
+            Preferences.shared.speechModel = fallback
+            warmUp(fallback)
+        }
         refreshDiskUsage()
     }
 
@@ -303,7 +328,7 @@ final class ModelManager {
                 }
                 try Task.checkCancellation()
                 formatterState = .installed
-                Preferences.shared.formattingEnabled = true
+                Preferences.shared.useCleanUp(.s1Mini)
             } catch is CancellationError {
                 formatterState = .notInstalled
             } catch {
@@ -325,7 +350,7 @@ final class ModelManager {
         formatter.unload()
         try? FileManager.default.removeItem(at: S1MiniFormatter.directory)
         formatterState = .notInstalled
-        Preferences.shared.formattingEnabled = false
+        if Preferences.shared.cleanUpEngine == .s1Mini { Preferences.shared.formattingEnabled = false }
         refreshDiskUsage()
     }
 
@@ -338,6 +363,7 @@ final class ModelManager {
             case .apple: continue
             case .parakeet: locations[model.rawValue] = ParakeetEngine.directory(for: model)
             case .phonon: locations[model.rawValue] = PhononEngine.directory(for: model)
+            case .tinyASR: locations[model.rawValue] = TinyASREngine.directory(for: model)
             case .whisper: if let folder = WhisperEngine.folder(for: model) { locations[model.rawValue] = folder }
             }
         }

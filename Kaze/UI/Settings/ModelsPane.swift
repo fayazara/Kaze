@@ -2,96 +2,91 @@ import SwiftUI
 
 struct ModelsPane: View {
     @Environment(AppModel.self) private var app
-    @State private var languages: [Locale] = []
-
-    private var groups: [(String, [SpeechModel])] {
-        [
-            ("Built in", [.apple]),
-            ("NVIDIA Parakeet", [.parakeetV2, .parakeetV3]),
-            ("Fermion Research Phonon", [.phonon2]),
-            ("OpenAI Whisper", [.whisperSmallEnglish, .whisperBase, .whisperLargeTurbo]),
-        ]
-    }
+    @State private var appleLanguages: [Locale] = []
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
-
-                ForEach(groups, id: \.0) { title, models in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                        ForEach(models) { model in
-                            ModelCard(
-                                model: model,
-                                isSelected: app.preferences.speechModel == model,
-                                badge: model == .parakeetV2 ? "Best for English" : nil
-                            )
-                        }
-                    }
+        let ready = SpeechModel.pickerOrder.filter { app.models.state(of: $0).isInstalled }
+        let others = SpeechModel.pickerOrder.filter { !app.models.state(of: $0).isInstalled }
+        SettingsPage {
+            if !ready.isEmpty {
+                Section("On this Mac") {
+                    ForEach(ready) { ModelRow(model: $0, tag: tag(for: $0)) }
                 }
-
-                languageSection
-
-                Label("Every model runs entirely on your Mac. Your voice never leaves it.", systemImage: "lock.shield")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            .padding(24)
-            .frame(maxWidth: 680)
-            .frame(maxWidth: .infinity)
+
+            languageSection
+
+            if !others.isEmpty {
+                Section("Available") {
+                    ForEach(others) { ModelRow(model: $0, tag: tag(for: $0)) }
+                }
+            }
+
+            Section {} footer: {
+                Text("Every model runs entirely on your Mac. Your voice never leaves it.")
+            }
         }
+        .motion(value: ready)
         .task {
             app.models.refresh()
-            languages = await AppleSpeechEngine.supportedLanguages()
-                .sorted { ($0.localizedString(forIdentifier: $0.identifier) ?? "") < ($1.localizedString(forIdentifier: $1.identifier) ?? "") }
+            appleLanguages = await AppleSpeechEngine.supportedLanguages()
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Choose how Kaze hears you")
-                .font(.title2.weight(.semibold))
-            Text("Apple Speech works instantly and shows words as you speak. Parakeet is the fastest and most accurate for English. Whisper covers the most languages.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    private func tag(for model: SpeechModel) -> String? {
+        model == .parakeetV2 ? "Best for English" : nil
     }
+
+    // MARK: - Language
 
     @ViewBuilder
     private var languageSection: some View {
         let model = app.preferences.speechModel
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Language")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
-            HStack {
-                if model.isEnglishOnly {
-                    Text("\(model.title) transcribes English only.")
-                        .foregroundStyle(.secondary)
-                } else if model.family == .parakeet {
-                    Text("Parakeet v3 detects the language automatically.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker("Spoken language", selection: Binding(get: { app.preferences.language }, set: { app.setLanguage($0) })) {
-                        Text("Automatic (\(Locale.current.localizedString(forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en") ?? "System"))")
-                            .tag(String?.none)
-                        Divider()
-                        ForEach(languages, id: \.identifier) { locale in
-                            Text(Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier)
-                                .tag(String?.some(locale.identifier))
-                        }
-                    }
-                    .frame(maxWidth: 360)
+        Section {
+            if model.isEnglishOnly {
+                LabeledContent("Language", value: "English")
+            } else if model.family == .parakeet {
+                LabeledContent("Language", value: "Detected automatically")
+            } else {
+                let options = languageOptions(for: model)
+                Picker("Language", selection: Binding(get: { selectedLanguage(in: options) }, set: { app.setLanguage($0) })) {
+                    Text(automaticTitle(for: model)).tag(String?.none)
+                    Divider()
+                    ForEach(options, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
                 }
-                Spacer()
             }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.background.secondary))
         }
+    }
+
+    private func automaticTitle(for model: SpeechModel) -> String {
+        if model.family == .whisper { return "Detect automatically" }
+        return "System (\(Locale.current.localizedString(forLanguageCode: Locale.current.language.languageCode?.identifier ?? "en") ?? "English"))"
+    }
+
+    private func languageOptions(for model: SpeechModel) -> [(id: String, name: String)] {
+        let ids = model.family == .whisper ? WhisperEngine.languageCodes : appleLanguages.map(\.identifier)
+        var options = ids.map { (id: $0, name: name(of: $0)) }
+        // Chosen for another model and missing here; show it rather than a
+        // blank picker.
+        if let current = app.preferences.language, match(current, in: options) == nil {
+            options.append((current, "\(name(of: current)) (not supported)"))
+        }
+        return options.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func name(of id: String) -> String {
+        Locale.current.localizedString(forIdentifier: id == "jw" ? "jv" : id) ?? id
+    }
+
+    private func selectedLanguage(in options: [(id: String, name: String)]) -> String? {
+        app.preferences.language.flatMap { match($0, in: options) }
+    }
+
+    /// The same language under this model's own identifier, so switching
+    /// between Apple's `pt_BR` and Whisper's `pt` keeps the choice.
+    private func match(_ language: String, in options: [(id: String, name: String)]) -> String? {
+        let code = WhisperEngine.languageCode(for: language)
+        return options.first { $0.id == language }?.id
+            ?? options.first { WhisperEngine.languageCode(for: $0.id) == code }?.id
     }
 }

@@ -68,18 +68,6 @@ enum AudioRecorderError: LocalizedError {
 nonisolated final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     static let sampleRate: Double = 16_000
 
-    /// Called on the capture queue with each converted chunk.
-    var onSamples: (@Sendable ([Float]) -> Void)? {
-        get { state.withLock { $0.onSamples } }
-        set { state.withLock { $0.onSamples = newValue } }
-    }
-
-    /// Called on the capture queue with a 0...1 loudness value per chunk.
-    var onLevel: (@Sendable (Float) -> Void)? {
-        get { state.withLock { $0.onLevel } }
-        set { state.withLock { $0.onLevel = newValue } }
-    }
-
     private struct State {
         var samples: [Float] = []
         var peakLevel: Float = 0
@@ -103,26 +91,28 @@ nonisolated final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleB
     private let log = Logger(subsystem: "com.fayazahmed.Kaze", category: "Audio")
 
     /// Starts capturing. Returns once the device is configured; audio begins
-    /// flowing a moment later.
-    func start(deviceID: String?) async throws {
+    /// flowing a moment later. On the capture queue, `onSamples` receives each
+    /// converted chunk and `onLevel` its loudness (0...1).
+    ///
+    /// Recording state only changes on `sessionQueue`, so a `start` right
+    /// after a `stop` (cancel, then speak again) waits its turn instead of
+    /// having its audio discarded by the one before it.
+    func start(deviceID: String?, onSamples: @escaping @Sendable ([Float]) -> Void, onLevel: @escaping @Sendable (Float) -> Void) async throws {
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             throw AudioRecorderError.permissionDenied
         }
-        state.withLock {
-            $0.samples.removeAll(keepingCapacity: true)
-            $0.samples.reserveCapacity(Int(Self.sampleRate) * 60)
-            $0.peakLevel = 0
-            $0.isCapturing = true
-        }
-
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             sessionQueue.async { [self] in
+                state.withLock {
+                    $0 = State(isCapturing: true, onSamples: onSamples, onLevel: onLevel)
+                    $0.samples.reserveCapacity(Int(Self.sampleRate) * 60)
+                }
                 do {
                     try configure(deviceID: deviceID)
                     session.startRunning()
                     continuation.resume()
                 } catch {
-                    state.withLock { $0.isCapturing = false }
+                    state.withLock { $0 = State() }
                     continuation.resume(throwing: error)
                 }
             }
@@ -131,21 +121,17 @@ nonisolated final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleB
 
     /// Stops capturing and returns everything recorded since `start`.
     func stop() async -> (samples: [Float], peakLevel: Float) {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        await withCheckedContinuation { continuation in
             sessionQueue.async { [self] in
                 if session.isRunning { session.stopRunning() }
-                continuation.resume()
+                // Drain chunks already queued for conversion.
+                captureQueue.sync {}
+                let result = state.withLock { state in
+                    defer { state = State() }
+                    return (state.samples, state.peakLevel)
+                }
+                continuation.resume(returning: result)
             }
-        }
-        // Drain chunks already queued for conversion.
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            captureQueue.async { continuation.resume() }
-        }
-        return state.withLock { state in
-            state.isCapturing = false
-            let result = (state.samples, state.peakLevel)
-            state.samples = []
-            return result
         }
     }
 

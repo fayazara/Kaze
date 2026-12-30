@@ -58,7 +58,7 @@ final class VocabularyStore {
     private func save() {
         let snapshot = Snapshot(words: words, replacements: replacements)
         let url = url
-        Task.detached(priority: .utility) {
+        StorageLocations.writes.async {
             _ = StorageLocations.ensure(url.deletingLastPathComponent())
             if let data = try? JSONEncoder().encode(snapshot) {
                 try? data.write(to: url, options: .atomic)

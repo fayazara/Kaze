@@ -17,9 +17,9 @@ struct AboutPane: View {
                 VStack(spacing: 10) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
-                        .frame(width: 88, height: 88)
+                        .frame(width: 72, height: 72)
                     Text("Kaze")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.title.weight(.semibold))
                     Text(version)
                         .foregroundStyle(.secondary)
                     Text("Private, on-device dictation for your Mac.")
@@ -48,6 +48,8 @@ struct AboutPane: View {
 
             Section("Built with") {
                 Credit(name: "Parakeet TDT", detail: "NVIDIA, run with FluidAudio on Core ML")
+                Credit(name: "Phonon-2", detail: "Fermion Research, on Core ML")
+                Credit(name: "TinyASR", detail: "Telegram. Apache 2.0.")
                 Credit(name: "Whisper", detail: "OpenAI, run with WhisperKit by Argmax")
                 Credit(name: "SpeechAnalyzer", detail: "Apple, built into macOS")
                 Credit(name: "\(FormatterModel.name)", detail: "by \(FormatterModel.author), run with MLX. Apache 2.0 with naming clause.")

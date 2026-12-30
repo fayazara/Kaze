@@ -70,6 +70,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     private func present(_ window: NSWindow?) {
         guard let window else { return }
+        AppModel.shared.permissions.beginWatching(window)
         NSApp.setActivationPolicy(.regular)
         // Cooperative activation can leave a background app's window behind
         // others, so order it front explicitly before activating.
@@ -80,10 +81,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if window === onboardingWindow {
-            onboardingWindow = nil
-            AppModel.shared.permissions.endWatching()
-        }
+        AppModel.shared.permissions.endWatching(window)
+        if window === onboardingWindow { onboardingWindow = nil }
         if window === settingsWindow { settingsWindow = nil }
         DispatchQueue.main.async { [self] in
             if settingsWindow == nil, onboardingWindow == nil {

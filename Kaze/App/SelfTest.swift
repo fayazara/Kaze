@@ -8,6 +8,7 @@ import os
 ///
 ///     "Kaze Dev.app/Contents/MacOS/Kaze Dev" --selftest --model parakeetV2 --say "send it by friday"
 ///     "Kaze Dev.app/Contents/MacOS/Kaze Dev" --selftest --model apple --audio clip.wav   (path inside the container)
+///     "Kaze Dev.app/Contents/MacOS/Kaze Dev" --selftest --model tinyASR --live --vocab "Kaze,Fayaz"   (real-time audio, prints live text)
 ///     "Kaze Dev.app/Contents/MacOS/Kaze Dev" --selftest --format "so um send it friday no thursday"
 ///     "Kaze Dev.app/Contents/MacOS/Kaze Dev" --selftest --edit "make this friendlier" --selection "Send the report." --engine claude
 ///
@@ -89,15 +90,23 @@ enum SelfTest {
                 try await models.engine(for: model).prepare()
                 print("load: \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
 
+                let live = args.contains("--live")
+                let vocabulary = value("--vocab")?.split(separator: ",").map(String.init) ?? []
                 started = Date()
-                let session = try models.engine(for: model).makeSession(options: RecognitionOptions(), onPartial: { _ in })
-                // Feed in real-time-sized chunks like the microphone would.
-                stride(from: 0, to: samples.count, by: 1600).forEach { start in
-                    session.append(Array(samples[start..<min(start + 1600, samples.count)]))
+                let feedStarted = started
+                let session = try models.engine(for: model).makeSession(options: RecognitionOptions(vocabulary: vocabulary)) { text in
+                    if live { print("  [\(String(format: "%5.2f", Date().timeIntervalSince(feedStarted)))s] \(text)") }
                 }
+                // Feed in real-time-sized chunks like the microphone would.
+                for start in stride(from: 0, to: samples.count, by: 1600) {
+                    session.append(Array(samples[start..<min(start + 1600, samples.count)]))
+                    if live { try await Task.sleep(for: .milliseconds(100)) }
+                }
+                if live { started = Date() }
                 let text = try await session.finish(audio: samples)
                 print("transcribe: \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
                 print("TRANSCRIPT: \(TextPolisher.clean(text))")
+                print("footprint: \(footprintMB()) MB")
             }
 
             if let text = value("--format") {
@@ -182,6 +191,9 @@ enum SelfTest {
         case .phonon where !PhononEngine.isInstalled(model):
             print("downloading \(model.title)…")
             try await PhononEngine.download(model) { _ in }
+        case .tinyASR where !TinyASREngine.isInstalled(model):
+            print("downloading \(model.title)…")
+            try await TinyASREngine.download(model) { _ in }
         case .whisper where !WhisperEngine.isInstalled(model):
             print("downloading \(model.title)…")
             try await WhisperEngine.download(model) { _ in }

@@ -6,6 +6,7 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
     case parakeetV2
     case parakeetV3
     case phonon2
+    case tinyASR
     case whisperBase
     case whisperSmallEnglish
     case whisperLargeTurbo
@@ -13,25 +14,7 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 
     enum Family: String {
-        case apple, parakeet, phonon, whisper
-
-        var vendor: String {
-            switch self {
-            case .apple: "Apple"
-            case .parakeet: "NVIDIA"
-            case .phonon: "Fermion Research"
-            case .whisper: "OpenAI"
-            }
-        }
-
-        var runtime: String {
-            switch self {
-            case .apple: "SpeechAnalyzer · Built into macOS"
-            case .parakeet: "Core ML · Neural Engine"
-            case .phonon: "Core ML · Neural Engine"
-            case .whisper: "Core ML · Neural Engine"
-            }
-        }
+        case apple, parakeet, phonon, tinyASR, whisper
     }
 
     var family: Family {
@@ -39,6 +22,7 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
         case .apple: .apple
         case .parakeetV2, .parakeetV3: .parakeet
         case .phonon2: .phonon
+        case .tinyASR: .tinyASR
         case .whisperBase, .whisperSmallEnglish, .whisperLargeTurbo: .whisper
         }
     }
@@ -49,6 +33,7 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
         case .parakeetV2: "Parakeet v2"
         case .parakeetV3: "Parakeet v3"
         case .phonon2: "Phonon-2"
+        case .tinyASR: "TinyASR"
         case .whisperBase: "Whisper Base"
         case .whisperSmallEnglish: "Whisper Small"
         case .whisperLargeTurbo: "Whisper Large v3 Turbo"
@@ -57,20 +42,21 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
 
     var summary: String {
         switch self {
-        case .apple: "Built into macOS. Shows your words live as you speak. Nothing to download."
-        case .parakeetV2: "The fastest, most accurate model for English. Transcribes a minute of audio in under a second."
-        case .parakeetV3: "Parakeet's multilingual build, covering 25 European languages."
-        case .phonon2: "A compact Parakeet for English, a third of the download with near-identical accuracy."
-        case .whisperBase: "A small, quick Whisper model covering 99 languages."
-        case .whisperSmallEnglish: "Whisper tuned for English. Good accuracy, modest size."
-        case .whisperLargeTurbo: "Whisper's most accurate model for 99 languages."
+        case .apple: "Built into macOS. Shows words as you speak."
+        case .parakeetV2: "The fastest and most accurate choice."
+        case .parakeetV3: "Parakeet for European languages."
+        case .phonon2: "Close to Parakeet's accuracy, in a smaller download."
+        case .tinyASR: "The smallest. Shows words as you speak."
+        case .whisperBase: "Small and quick, but less accurate."
+        case .whisperSmallEnglish: "A middle ground in size and accuracy."
+        case .whisperLargeTurbo: "The most accurate for most languages, but slower."
         }
     }
 
     var languages: String {
         switch self {
         case .apple: "~30 languages"
-        case .parakeetV2, .phonon2, .whisperSmallEnglish: "English"
+        case .parakeetV2, .phonon2, .tinyASR, .whisperSmallEnglish: "English"
         case .parakeetV3: "25 languages"
         case .whisperBase, .whisperLargeTurbo: "99 languages"
         }
@@ -82,39 +68,25 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
         case .apple: nil
         case .parakeetV2, .parakeetV3: "480 MB"
         case .phonon2: "345 MB"
+        case .tinyASR: "35 MB"
         case .whisperBase: "145 MB"
         case .whisperSmallEnglish: "220 MB"
         case .whisperLargeTurbo: "630 MB"
         }
     }
 
-    /// 1...5 for the comparison meters in Settings.
-    var speedRating: Int {
-        switch self {
-        case .apple: 4
-        case .parakeetV2, .parakeetV3, .phonon2: 5
-        case .whisperBase: 4
-        case .whisperSmallEnglish: 3
-        case .whisperLargeTurbo: 2
-        }
-    }
-
-    var accuracyRating: Int {
-        switch self {
-        case .apple: 4
-        case .parakeetV2: 5
-        case .parakeetV3: 4
-        case .phonon2: 5
-        case .whisperBase: 2
-        case .whisperSmallEnglish: 3
-        case .whisperLargeTurbo: 4
-        }
-    }
-
     /// Whether this model can show text while you are still speaking.
-    var streamsLiveText: Bool { self == .apple }
+    var streamsLiveText: Bool { self == .apple || self == .tinyASR }
 
     var requiresDownload: Bool { family != .apple }
+
+    /// Whether custom words can steer what this model writes.
+    var usesVocabulary: Bool {
+        switch family {
+        case .apple, .tinyASR, .whisper: true
+        case .parakeet, .phonon: false
+        }
+    }
 
     /// WhisperKit folder suffix in `argmaxinc/whisperkit-coreml`.
     var whisperVariant: String? {
@@ -128,10 +100,10 @@ nonisolated enum SpeechModel: String, CaseIterable, Identifiable, Codable {
 
     /// Whether the model is English-only (used to hide the language picker).
     var isEnglishOnly: Bool {
-        self == .parakeetV2 || self == .phonon2 || self == .whisperSmallEnglish
+        self == .parakeetV2 || self == .phonon2 || self == .tinyASR || self == .whisperSmallEnglish
     }
 
-    static let pickerOrder: [SpeechModel] = [.apple, .parakeetV2, .parakeetV3, .phonon2, .whisperSmallEnglish, .whisperBase, .whisperLargeTurbo]
+    static let pickerOrder: [SpeechModel] = [.apple, .parakeetV2, .parakeetV3, .phonon2, .tinyASR, .whisperSmallEnglish, .whisperBase, .whisperLargeTurbo]
 }
 
 /// Phonon-2's Core ML package from `FermionResearch/Phonon-2-CoreML`.
@@ -152,6 +124,19 @@ nonisolated enum PhononModel {
         "LICENSE-WEIGHTS-CC-BY-4.0.txt",
         "NOTICE",
     ]
+}
+
+/// TinyASR's files from `TelegramMessenger/TinyASR`, stored there gzipped.
+nonisolated enum TinyASRModel {
+    static let repo = "TelegramMessenger/TinyASR"
+    /// Pinned to a commit; the files must match the library in Vendor/TinyASR.
+    static let revision = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239"
+    /// The language pack. Four contain English; this one transcribes it best.
+    static let pack = "en-ru-uk"
+    static let language = "en"
+    static let recognizer = "en-ru-uk.tzf"
+    static let voiceDetector = "silero_vad.onnx"
+    static let files = [recognizer, voiceDetector]
 }
 
 /// The post-processing language model. Its name and capitalization are
@@ -184,8 +169,12 @@ nonisolated enum StorageLocations {
         return base.appendingPathComponent("Kaze", isDirectory: true)
     }
 
+    /// Serial, so quick successive saves land in order.
+    static let writes = DispatchQueue(label: "com.fayazahmed.Kaze.storage", qos: .utility)
+
     static var whisperModels: URL { root.appendingPathComponent("Whisper", isDirectory: true) }
     static var phononModels: URL { root.appendingPathComponent("Phonon", isDirectory: true) }
+    static var tinyASRModels: URL { root.appendingPathComponent("TinyASR", isDirectory: true) }
     static var formatterModel: URL { root.appendingPathComponent("S1-mini", isDirectory: true) }
     static var history: URL { root.appendingPathComponent("history.json") }
     static var vocabulary: URL { root.appendingPathComponent("vocabulary.json") }
